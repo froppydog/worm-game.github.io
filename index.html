@@ -4,76 +4,54 @@
 <meta charset="UTF-8">
 <title>WormGame By Josh J / FroppyDog67</title>
 <style>
-    html,body{margin:0;overflow:hidden;background:#111;font-family:Arial;}
-    canvas{display:block;}
-
-    /* Menu */
-    #menu{
-        position:absolute;top:0;left:0;width:100%;height:100%;
-        background:#111;display:flex;flex-direction:column;
-        align-items:center;justify-content:center;color:white;
-        z-index:10;
-    }
-    #title{font-size:48px;margin-bottom:10px;text-shadow:0 0 10px lime;}
-    #nameInput{padding:10px;font-size:18px;width:240px;border-radius:5px;border:none;}
-    #playBtn{
-        margin-top:15px;padding:12px 25px;font-size:20px;cursor:pointer;
-        background:lime;border:none;border-radius:5px;color:black;
-        box-shadow:0 0 10px lime;
-    }
-
-    /* Skin selector */
-    #skins{
-        display:flex;overflow-x:auto;width:300px;margin-top:20px;
-        padding:5px;border:2px solid #333;border-radius:10px;
-    }
-    .skin{
-        width:40px;height:40px;border-radius:50%;margin:0 5px;cursor:pointer;
-        box-shadow:0 0 5px #000;
-    }
-
-    /* Leaderboard */
-    #leaderboard{
-        position:absolute;top:10px;right:10px;
-        color:white;font-size:16px;background:rgba(0,0,0,0.3);
-        padding:10px;border-radius:8px;z-index:5;
-    }
-
-    /* Minimap */
-    #minimap{
-        position:absolute;bottom:20px;right:20px;width:150px;height:150px;
-        background:rgba(0,0,0,0.4);border:2px solid #555;
-        border-radius:50%;overflow:hidden;z-index:5;
-    }
-
+html,body{margin:0;overflow:hidden;background:#111;font-family:Arial;}
+canvas{display:block;}
+#menu{
+    position:absolute;top:0;left:0;width:100%;height:100%;
+    background:#111;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;color:white;z-index:10;
+}
+#title{font-size:48px;margin-bottom:10px;text-shadow:0 0 10px lime;text-align:center;}
+#nameInput{padding:10px;font-size:18px;width:240px;border-radius:5px;border:none;}
+#playBtn{
+    margin-top:15px;padding:12px 25px;font-size:20px;cursor:pointer;
+    background:lime;border:none;border-radius:5px;color:black;
+    box-shadow:0 0 10px lime;
+}
+#skins{display:flex;overflow-x:auto;width:300px;margin-top:20px;padding:5px;border:2px solid #333;border-radius:10px;}
+.skin{width:40px;height:40px;border-radius:50%;margin:0 5px;cursor:pointer;box-shadow:0 0 5px #000;}
+#leaderboard{
+    position:absolute;top:10px;right:10px;
+    color:white;font-size:16px;background:rgba(0,0,0,0.3);
+    padding:10px;border-radius:8px;z-index:5;
+}
+#minimap{
+    position:absolute;bottom:20px;right:20px;width:150px;height:150px;
+    background:rgba(0,0,0,0.4);border:2px solid #555;border-radius:50%;overflow:hidden;z-index:5;
+}
 </style>
 </head>
 <body>
-
 <div id="menu">
     <div id="title">WormGame<br>By Josh J / FroppyDog67</div>
     <input id="nameInput" placeholder="Enter your name">
     <div id="skins"></div>
     <button id="playBtn">PLAY</button>
 </div>
-
 <div id="leaderboard"></div>
 <canvas id="game"></canvas>
 <canvas id="minimap"></canvas>
 
 <script>
-/* ===========================================
-   CONFIG
-=========================================== */
+/* CONFIG */
 const WORLD = 5000;
-const FOOD_COUNT = 2000;
-const AI_COUNT = 10;
+const FOOD_TARGET = 2000;
+const AI_COUNT = 20;
 const BASE_SPEED = 3;
 const BOOST_SPEED = 6;
+const BOOST_COST = 0.2;
 
-/* ===========================================
-   CANVAS
-=========================================== */
+/* CANVAS */
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 const mini = document.getElementById("minimap");
@@ -81,28 +59,23 @@ const mtx = mini.getContext("2d");
 canvas.width = innerWidth;
 canvas.height = innerHeight;
 
-/* ===========================================
-   GAME STATE
-=========================================== */
+/* GAME STATE */
 let playerName = "Player";
 let skins = ["lime","red","yellow","cyan","magenta","orange","white","violet","springgreen"];
 let selectedSkin = skins[0];
-let running = false;
+let running=false;
+let foods=[];
+let snakes=[];
+let player=null;
+let keys={};
 
-let foods = [];
-let snakes = [];
-let player = null;
-
-/* ===========================================
-   UTILS
-=========================================== */
+/* UTILS */
 function dist(a,b,c,d){return Math.hypot(a-c,b-d);}
 function rand(min,max){return Math.random()*(max-min)+min;}
 function angleTo(x1,y1,x2,y2){return Math.atan2(y2-y1,x2-x1);}
+function randomName(){const names=["Alpha","Beta","Gamma","Delta","Omega","Zeta","Lambda","Kappa","Rho","Psi","Sigma","Epsilon","Tau","Nova","Luna","Orion","Phoenix","Viper","Shadow","Bolt"]; return names[Math.floor(Math.random()*names.length)]+Math.floor(rand(1,1000));}
 
-/* ===========================================
-   SKIN SELECTOR
-=========================================== */
+/* SKINS */
 const skinBox = document.getElementById("skins");
 skins.forEach(color=>{
     let d=document.createElement("div");
@@ -111,9 +84,7 @@ skins.forEach(color=>{
     skinBox.appendChild(d);
 });
 
-/* ===========================================
-   SNAKE TYPE
-=========================================== */
+/* SNAKE */
 function newSnake(x,y,color,name,isAI=false){
     return{
         x,y,vx:0,vy:0,angle:0,
@@ -121,97 +92,111 @@ function newSnake(x,y,color,name,isAI=false){
         speed:BASE_SPEED,
         length:120,
         body:[],
-        target:{x:rand(0,WORLD),y:rand(0,WORLD)}
+        target:{x:rand(0,WORLD),y:rand(0,WORLD)},
+        alive:true
     };
 }
 
-/* ===========================================
-   INIT GAME
-=========================================== */
-document.getElementById("playBtn").onclick=()=>{
-    playerName = document.getElementById("nameInput").value || "Player";
-
+/* INIT GAME */
+function startGame(){
     foods=[];
-    for(let i=0;i<FOOD_COUNT;i++){
-        foods.push({
-            x:rand(0,WORLD),
-            y:rand(0,WORLD),
-            size:rand(2,4),
-            color:`hsl(${rand(0,360)},80%,60%)`
-        });
+    for(let i=0;i<FOOD_TARGET;i++){
+        foods.push({x:rand(0,WORLD),y:rand(0,WORLD),size:rand(2,4),color:`hsl(${rand(0,360)},80%,60%)`});
     }
-
     snakes=[];
-    player = newSnake(WORLD/2, WORLD/2, selectedSkin, playerName, false);
+    player=newSnake(WORLD/2,WORLD/2,selectedSkin,playerName,false);
     snakes.push(player);
-
-    for(let i=0;i<AI_COUNT;i++){
+    for(let i=0;i<AI_COUNT-1;i++){
         snakes.push(newSnake(rand(0,WORLD),rand(0,WORLD),
             skins[Math.floor(Math.random()*skins.length)],
-            "AI-"+(i+1), true));
+            randomName(), true));
     }
-
     running=true;
     document.getElementById("menu").style.display="none";
+}
+
+/* PLAY BUTTON */
+document.getElementById("playBtn").onclick=()=>{
+    playerName=document.getElementById("nameInput").value||playerName;
+    startGame();
 };
 
-/* ===========================================
-   INPUT
-=========================================== */
+/* INPUT */
 let mouseX=0,mouseY=0,boost=false;
 document.onmousemove=e=>{mouseX=e.clientX;mouseY=e.clientY;};
-document.onmousedown=()=>boost=true;
-document.onmouseup=()=>boost=false;
+document.onkeydown=e=>{keys[e.key.toLowerCase()]=true; if(e.key===" "||e.key==="Shift") boost=true;};
+document.onkeyup=e=>{keys[e.key.toLowerCase()]=false; if(e.key===" "||e.key==="Shift") boost=false;};
 
-/* ===========================================
-   UPDATE
-=========================================== */
+/* UPDATE SNAKES */
 function updateSnake(s){
+    if(!s.alive) return;
     if(!s.isAI){
-        s.angle=angleTo(innerWidth/2,innerHeight/2,mouseX,mouseY);
-        s.speed = boost ? BOOST_SPEED : BASE_SPEED;
-        if(boost && s.length>50) s.length-=0.2;
+        let dx=0,dy=0;
+        if(keys['w']||keys['arrowup']) dy=-1;
+        if(keys['s']||keys['arrowdown']) dy=1;
+        if(keys['a']||keys['arrowleft']) dx=-1;
+        if(keys['d']||keys['arrowright']) dx=1;
+        if(dx!==0||dy!==0) s.angle=Math.atan2(dy,dx);
+        s.speed=boost ? BOOST_SPEED : BASE_SPEED;
+        if(boost && s.length>50) s.length-=BOOST_COST;
     } else {
-        if(dist(s.x,s.y,s.target.x,s.target.y)<200){
-            s.target.x=rand(0,WORLD);
-            s.target.y=rand(0,WORLD);
-        }
-        s.angle = angleTo(s.x,s.y,s.target.x,s.target.y);
+        let target=null,closest=Infinity;
+        snakes.forEach(other=>{
+            if(other===s||!other.alive) return;
+            if(other.length<s.length-10){
+                let d=dist(s.x,s.y,other.x,other.y);
+                if(d<500 && d<closest){closest=d; target=other;}
+            }
+        });
+        if(target){s.angle=angleTo(s.x,s.y,target.x,target.y);}
+        else {if(dist(s.x,s.y,s.target.x,s.target.y)<200){s.target.x=rand(0,WORLD); s.target.y=rand(0,WORLD);}
+              s.angle=angleTo(s.x,s.y,s.target.x,s.target.y);}
+        s.speed=BASE_SPEED;
     }
-
     s.vx=Math.cos(s.angle)*s.speed;
     s.vy=Math.sin(s.angle)*s.speed;
-
     s.x+=s.vx; s.y+=s.vy;
-
-    // keep in world
     s.x=Math.max(0,Math.min(WORLD,s.x));
     s.y=Math.max(0,Math.min(WORLD,s.y));
-
     s.body.unshift({x:s.x,y:s.y});
     while(s.body.length>s.length) s.body.pop();
 }
 
-function updateFood(s){
+/* COLLISIONS */
+function checkFood(s){
     for(let i=foods.length-1;i>=0;i--){
         let f=foods[i];
-        if(dist(s.x,s.y,f.x,f.y)<12){
-            s.length+=5;
-            foods.splice(i,1);
-        }
+        if(dist(s.x,s.y,f.x,f.y)<12){s.length+=5; foods.splice(i,1);}
     }
+    while(foods.length<FOOD_TARGET) foods.push({x:rand(0,WORLD),y:rand(0,WORLD),size:rand(2,4),color:`hsl(${rand(0,360)},80%,60%)`});
 }
 
-/* ===========================================
-   DRAW
-=========================================== */
+function checkCollisions(){
+    snakes.forEach(s=>{
+        if(!s.alive) return;
+        snakes.forEach(o=>{
+            if(s===o||!o.alive) return;
+            let head=s.body[0];
+            o.body.forEach((b,i)=>{
+                if(dist(head.x,head.y,b.x,b.y)<8 && s.length>o.length*0.9){
+                    o.alive=false;
+                    for(let f=0;f<o.length/5;f++){
+                        foods.push({x:o.x+rand(-20,20),y:o.y+rand(-20,20),size:rand(2,4),color:o.color});
+                    }
+                }
+            });
+        });
+    });
+}
+
+/* DRAW */
 function drawSnake(s,camX,camY){
+    if(!s.alive) return;
     ctx.strokeStyle=s.color;
     ctx.lineWidth=14;
     ctx.lineCap="round";
     ctx.shadowBlur=15;
     ctx.shadowColor=s.color;
-
     ctx.beginPath();
     for(let i=0;i<s.body.length;i++){
         let b=s.body[i];
@@ -222,72 +207,38 @@ function drawSnake(s,camX,camY){
     ctx.shadowBlur=0;
 }
 
-function drawFood(camX,camY){
-    foods.forEach(f=>{
-        ctx.fillStyle=f.color;
-        ctx.beginPath();
-        ctx.arc(f.x-camX,f.y-camY,f.size,0,Math.PI*2);
-        ctx.fill();
-    });
-}
-
+function drawFood(camX,camY){foods.forEach(f=>{ctx.fillStyle=f.color;ctx.beginPath();ctx.arc(f.x-camX,f.y-camY,f.size,0,Math.PI*2);ctx.fill();});}
 function drawMiniMap(){
     mtx.clearRect(0,0,150,150);
-    mtx.fillStyle="#222";
-    mtx.fillRect(0,0,150,150);
-
-    snakes.forEach(s=>{
-        let mx=(s.x/WORLD)*150;
-        let my=(s.y/WORLD)*150;
-        mtx.fillStyle=s===player?"lime":"white";
-        mtx.beginPath();
-        mtx.arc(mx,my,3,0,Math.PI*2);
-        mtx.fill();
-    });
+    mtx.fillStyle="#222"; mtx.fillRect(0,0,150,150);
+    snakes.forEach(s=>{if(!s.alive) return; let mx=(s.x/WORLD)*150,my=(s.y/WORLD)*150; mtx.fillStyle=s===player?"lime":"white"; mtx.beginPath(); mtx.arc(mx,my,3,0,Math.PI*2); mtx.fill();});
 }
 
-/* ===========================================
-   LEADERBOARD
-=========================================== */
 function updateLeaderboard(){
     let lb=document.getElementById("leaderboard");
-    let sorted=[...snakes].sort((a,b)=>b.length-a.length).slice(0,5);
-    lb.innerHTML="<b>Leaderboard</b><br>"+
-        sorted.map((s,i)=>`${i+1}. ${s.name} (${Math.floor(s.length)})`).join("<br>");
+    let sorted=[...snakes].filter(s=>s.alive).sort((a,b)=>b.length-a.length).slice(0,5);
+    lb.innerHTML="<b>Leaderboard</b><br>"+sorted.map((s,i)=>`${i+1}. ${s.name} (${Math.floor(s.length)})`).join("<br>");
 }
 
-/* ===========================================
-   LOOP
-=========================================== */
+/* LOOP */
 function loop(){
     requestAnimationFrame(loop);
     if(!running) return;
-
-    // camera
-    let camX=player.x-innerWidth/2;
-    let camY=player.y-innerHeight/2;
-
+    if(!player.alive){ 
+        running=false;
+        document.getElementById("menu").style.display="flex"; // show menu
+        return;
+    }
+    let camX=player.x-innerWidth/2, camY=player.y-innerHeight/2;
     ctx.clearRect(0,0,innerWidth,innerHeight);
-
-    foods.length<FOOD_COUNT && foods.push({
-        x:rand(0,WORLD),
-        y:rand(0,WORLD),
-        size:rand(2,4),
-        color:`hsl(${rand(0,360)},80%,60%)`
-    });
-
-    snakes.forEach(s=>{
-        updateSnake(s);
-        updateFood(s);
-        drawSnake(s,camX,camY);
-    });
-
+    snakes.forEach(s=>{updateSnake(s); checkFood(s);});
+    checkCollisions();
+    snakes.forEach(s=>drawSnake(s,camX,camY));
     drawFood(camX,camY);
     drawMiniMap();
     updateLeaderboard();
 }
 loop();
 </script>
-
 </body>
 </html>
