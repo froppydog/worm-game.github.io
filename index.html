@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Wrom-Game</title>
+<style>
+    html, body {
+        margin: 0;
+        overflow: hidden;
+        background: #111;
+        touch-action: none;
+    }
+    canvas {
+        display: block;
+        background: radial-gradient(circle, #222, #111);
+    }
+    #joystick {
+        position: absolute;
+        bottom: 40px;
+        left: 40px;
+        width: 120px;
+        height: 120px;
+        border-radius: 50%;
+        background: rgba(255,255,255,0.05);
+        border: 2px solid rgba(255,255,255,0.1);
+        touch-action: none;
+    }
+    #stick {
+        width: 40px;
+        height: 40px;
+        background: rgba(255,255,255,0.3);
+        border-radius: 50%;
+        position: absolute;
+        top: 40px;
+        left: 40px;
+        touch-action: none;
+    }
+</style>
+</head>
+<body>
+
+<canvas id="game"></canvas>
+
+<!-- Touch joystick -->
+<div id="joystick"><div id="stick"></div></div>
+
+<script>
+/* =====================================================
+   CONFIG
+===================================================== */
+const WORLD_SIZE = 4000;
+const PLAYER_SPEED = 3;
+const BOOST_SPEED = 6;
+const BOOST_COST = 0.25;
+const AI_COUNT = 5;
+
+/* =====================================================
+   SETUP
+===================================================== */
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+let mouse = { x: canvas.width/2, y: canvas.height/2 };
+let boost = false;
+
+/* =====================================================
+   PLAYER SNAKE
+===================================================== */
+function makeSnake(x, y, color) {
+    return {
+        x, y,
+        color,
+        angle: 0,
+        speed: PLAYER_SPEED,
+        length: 80,
+        body: [],
+    };
+}
+
+let player = makeSnake(WORLD_SIZE/2, WORLD_SIZE/2, "lime");
+
+/* =====================================================
+   AI SNAKES
+===================================================== */
+let aiSnakes = [];
+for (let i = 0; i < AI_COUNT; i++) {
+    aiSnakes.push(
+        makeSnake(
+            Math.random()*WORLD_SIZE,
+            Math.random()*WORLD_SIZE,
+            `hsl(${Math.random()*360}, 80%, 60%)`
+        )
+    );
+}
+
+/* =====================================================
+   FOOD
+===================================================== */
+let food = [];
+function addFood(n=100) {
+    for (let i = 0; i < n; i++) {
+        food.push({
+            x: Math.random()*WORLD_SIZE,
+            y: Math.random()*WORLD_SIZE,
+            size: 5,
+            color: `hsl(${Math.random()*360}, 80%, 60%)`
+        });
+    }
+}
+addFood(400);
+
+/* =====================================================
+   INPUT: MOUSE + BOOST
+===================================================== */
+document.addEventListener("mousemove", e=>{
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+});
+document.addEventListener("mousedown", ()=> boost = true);
+document.addEventListener("mouseup", ()=> boost = false);
+
+/* =====================================================
+   INPUT: MOBILE JOYSTICK
+===================================================== */
+const joystick = document.getElementById("joystick");
+const stick = document.getElementById("stick");
+let joyActive = false, joyAngle = 0;
+
+joystick.addEventListener("touchstart", ()=> joyActive = true);
+joystick.addEventListener("touchend", ()=>{
+    joyActive = false;
+    stick.style.left = "40px";
+    stick.style.top = "40px";
+});
+
+joystick.addEventListener("touchmove", e=>{
+    let rect = joystick.getBoundingClientRect();
+    let tx = e.touches[0].clientX - (rect.left + 60);
+    let ty = e.touches[0].clientY - (rect.top + 60);
+    let dist = Math.min(Math.hypot(tx, ty), 40);
+
+    let angle = Math.atan2(ty, tx);
+    joyAngle = angle;
+
+    stick.style.left = (60 + Math.cos(angle)*dist - 20) + "px";
+    stick.style.top = (60 + Math.sin(angle)*dist - 20) + "px";
+});
+
+/* =====================================================
+   UPDATE SNAKES
+===================================================== */
+function updateSnake(snake, isPlayer=false) {
+
+    // Determine angle
+    if (isPlayer) {
+        if (joyActive) {
+            snake.angle = joyAngle;
+        } else {
+            snake.angle = Math.atan2(
+                mouse.y - canvas.height/2,
+                mouse.x - canvas.width/2
+            );
+        }
+        snake.speed = boost ? BOOST_SPEED : PLAYER_SPEED;
+        if (boost && snake.length > 20) snake.length -= BOOST_COST;
+    } else {
+        // AI picks random wandering direction
+        if (Math.random() < 0.01) {
+            snake.angle += (Math.random() - 0.5);
+        }
+    }
+
+    // Move
+    snake.x += Math.cos(snake.angle) * snake.speed;
+    snake.y += Math.sin(snake.angle) * snake.speed;
+
+    // Clamp to world bounds
+    snake.x = Math.max(0, Math.min(WORLD_SIZE, snake.x));
+    snake.y = Math.max(0, Math.min(WORLD_SIZE, snake.y));
+
+    // Add head to body
+    snake.body.unshift({ x: snake.x, y: snake.y });
+    while (snake.body.length > snake.length) snake.body.pop();
+}
+
+/* =====================================================
+   COLLISIONS
+===================================================== */
+function checkFoodCollision(snake) {
+    for (let i = food.length - 1; i >= 0; i--) {
+        let f = food[i];
+        let dist = Math.hypot(snake.x - f.x, snake.y - f.y);
+        if (dist < 15) {
+            snake.length += 5;
+            food.splice(i, 1);
+        }
+    }
+    if (food.length < 300) addFood(100);
+}
+
+/* =====================================================
+   DRAW WORLD
+===================================================== */
+function drawSnake(snake, camX, camY) {
+    ctx.fillStyle = snake.color;
+    for (let p of snake.body) {
+        ctx.beginPath();
+        ctx.arc(p.x - camX, p.y - camY, 7, 0, Math.PI*2);
+        ctx.fill();
+    }
+}
+
+function drawFood(camX, camY) {
+    for (let f of food) {
+        ctx.fillStyle = f.color;
+        ctx.beginPath();
+        ctx.arc(f.x - camX, f.y - camY, f.size, 0, Math.PI*2);
+        ctx.fill();
+    }
+}
+
+/* =====================================================
+   GAME LOOP
+===================================================== */
+function loop() {
+    requestAnimationFrame(loop);
+
+    // Update snakes
+    updateSnake(player, true);
+    aiSnakes.forEach(s => updateSnake(s));
+
+    // Handle food
+    checkFoodCollision(player);
+    aiSnakes.forEach(checkFoodCollision);
+
+    // CAMERA
+    let camX = player.x - canvas.width/2;
+    let camY = player.y - canvas.height/2;
+
+    // DRAW
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    drawFood(camX, camY);
+    aiSnakes.forEach(s => drawSnake(s, camX, camY));
+    drawSnake(player, camX, camY);
+}
+
+loop();
+</script>
+
+</body>
+</html>
